@@ -2,6 +2,10 @@
 // rounded on purpose: production is a one-time cost (or a year's worth for food and clothes),
 // usage is per year.
 
+import type { Carrier } from './cost';
+
+export const WARSAW = { lat: 52.23, lon: 21.01 };
+
 export type Source = 'sun' | 'wind' | 'hydro' | 'biomass' | 'coal' | 'gas' | 'oil' | 'uranium';
 
 export const SOURCES: Record<Source, { label: string; icon: string; color: string }> = {
@@ -25,6 +29,8 @@ export interface Place {
 export const PLACES = {
   belchatow: { source: 'coal', name: 'Lignite mine, Bełchatów, Poland', lat: 51.23, lon: 19.32 },
   silesia: { source: 'coal', name: 'Coal mines, Upper Silesia, Poland', lat: 50.26, lon: 19.02 },
+  bogdanka: { source: 'coal', name: 'Bogdanka coal mine, for Kozienice and Siekierki plants', lat: 51.38, lon: 23.0 },
+  zusok: { source: 'biomass', name: 'Waste-to-energy plant ZUSOK, Warsaw', lat: 52.29, lon: 21.03 },
   plWind: { source: 'wind', name: 'Wind farms, Pomerania, Poland', lat: 54.4, lon: 16.6 },
   plSolar: { source: 'sun', name: 'Solar farms, western Poland', lat: 52.6, lon: 15.0 },
   plFields: { source: 'sun', name: 'Sunlight on fields, Wielkopolska, Poland', lat: 52.4, lon: 17.2 },
@@ -56,6 +62,7 @@ export interface Flow {
 
 export interface Item {
   id: string;
+  bill?: { carrier: Carrier; kwh: number };
   name: string;
   polish: string;
   made: string;
@@ -68,10 +75,12 @@ export interface Item {
 
 type Mix = [PlaceId, number][];
 
-// Polish electricity, roughly 2025: still mostly coal, with wind and sun growing fast.
+// Electricity in Warsaw, roughly 2026: still mostly coal (Bełchatów, Kozienice, Siekierki),
+// with wind and sun growing fast, and gas from the Żerań plant.
 const PL_GRID: Mix = [
-  ['belchatow', 0.3],
-  ['silesia', 0.26],
+  ['belchatow', 0.25],
+  ['bogdanka', 0.25],
+  ['silesia', 0.06],
   ['plWind', 0.15],
   ['plSolar', 0.12],
   ['plForest', 0.06],
@@ -101,6 +110,7 @@ function flows(list: [PlaceId, number][]): Flow[] {
 export const ITEMS: Item[] = [
   {
     id: 'fridge',
+    bill: { carrier: 'electricity', kwh: 250 },
     name: 'Fridge',
     polish: 'Lodówka',
     made: 'Wronki, Poland',
@@ -119,6 +129,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'stove',
+    bill: { carrier: 'gas', kwh: 1000 },
     name: 'Gas cooker',
     polish: 'Kuchenka gazowa',
     made: 'Wronki, Poland',
@@ -140,6 +151,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'kettle',
+    bill: { carrier: 'electricity', kwh: 150 },
     name: 'Electric kettle',
     polish: 'Czajnik',
     made: 'China',
@@ -151,25 +163,30 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'radiator',
+    bill: { carrier: 'heat', kwh: 6500 },
     name: 'Radiator',
     polish: 'Kaloryfer',
     made: 'Poland',
     productionNote: 'Steel, made once',
-    usageNote: 'District heating for a 50 m² flat, per year',
-    fact: 'Most block flats are heated from a city heating plant. In Poland most of that heat still comes from coal.',
+    usageNote: 'District heating for a 50 m² flat in Warsaw, per year',
+    fact: 'Warsaw heats about 19,000 buildings from one network of pipes, fed mostly by the coal plant Siekierki and the gas plant Żerań.',
     production: flows([
       ['silesia', 180],
       ['belchatow', 70],
     ]),
     usage: flows([
-      ['silesia', 4800],
-      ['plForest', 900],
-      ['noGas', 500],
-      ['usLng', 300],
+      ['bogdanka', 2000],
+      ['silesia', 1600],
+      ['noGas', 1300],
+      ['usLng', 600],
+      ['plGas', 375],
+      ['plForest', 325],
+      ['zusok', 300],
     ]),
   },
   {
     id: 'tv',
+    bill: { carrier: 'electricity', kwh: 150 },
     name: 'TV',
     polish: 'Telewizor',
     made: 'Mława, Poland, with a screen from Korea',
@@ -188,6 +205,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'laptop',
+    bill: { carrier: 'electricity', kwh: 60 },
     name: 'Laptop',
     polish: 'Laptop',
     made: 'Chongqing, China',
@@ -249,6 +267,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'toys',
+    bill: { carrier: 'electricity', kwh: 5 },
     name: 'Toys',
     polish: 'Zabawki',
     made: 'Hungary and China',
@@ -265,6 +284,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'clothes',
+    bill: { carrier: 'electricity', kwh: 200 },
     name: 'Clothes',
     polish: 'Ubrania na suszarce',
     made: 'Bangladesh and China',
@@ -281,6 +301,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'keys',
+    bill: { carrier: 'petrol', kwh: 7400 },
     name: 'Car keys',
     polish: 'Kluczyki do auta',
     made: 'Mladá Boleslav, Czechia',
@@ -302,6 +323,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'lamp',
+    bill: { carrier: 'electricity', kwh: 120 },
     name: 'Ceiling lamp',
     polish: 'Lampa',
     made: 'China',
@@ -313,6 +335,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: 'tree',
+    bill: { carrier: 'electricity', kwh: 10 },
     name: 'Christmas tree',
     polish: 'Choinka',
     made: 'A tree farm in Poland',

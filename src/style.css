@@ -200,10 +200,77 @@ button.close {
   stroke-width: 26;
   filter: blur(6px);
 }
+.ocean,
 .sphere {
   fill: #0f3d7a;
+}
+.rim {
+  fill: none;
   stroke: #6fb6ff;
   stroke-width: 1.5;
+  pointer-events: none;
+}
+.warsaw path {
+  fill: #fff;
+  stroke: #e63946;
+  stroke-width: 2;
+}
+.warsaw text,
+.zoomLabel {
+  font-size: 15px;
+  font-weight: 700;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: #0b1020;
+  stroke-width: 4px;
+}
+.zoomLabel {
+  font-size: 12px;
+  font-weight: 400;
+  fill: #9fb0e0;
+}
+.warsaw.hidden {
+  opacity: 0;
+}
+.cost {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  font-size: 12.5px;
+}
+.cost li {
+  display: grid;
+  grid-template-columns: 12px 1fr auto 34px;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+.cost li.zero {
+  opacity: 0.55;
+}
+.cost b {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.cost em {
+  font-style: normal;
+  white-space: nowrap;
+}
+.cost i {
+  font-style: normal;
+  color: #9fb0e0;
+  text-align: right;
+}
+.taxes {
+  background: #2a1d3a;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.cost-section h3 {
+  display: block;
 }
 .graticule {
   fill: none;

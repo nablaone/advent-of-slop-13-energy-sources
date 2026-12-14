@@ -107,7 +107,7 @@ export function flatSvg(): string {
 <!-- concrete block: slabs and walls -->
 <rect x="30" y="590" width="1140" height="780" rx="4" fill="#8c8f94"/>
 <rect x="30" y="590" width="1140" height="30" fill="#9fa3a8"/>
-<text x="600" y="611" text-anchor="middle" class="slabText">blok z wielkiej płyty, 4th floor</text>
+<text x="600" y="611" text-anchor="middle" class="slabText">Warszawa, Ursynów · blok z wielkiej płyty, 4th floor</text>
 
 <!-- walls: kitchen paint, dining room wallpaper -->
 <rect x="50" y="620" width="390" height="670" fill="#efe1a8"/>
@@ -145,6 +145,8 @@ ${blocksOutside()}
 <rect x="196" y="1112" width="60" height="8" rx="3" fill="#b9c0c7"/>
 <path d="M226 1112 v-34 q0 -10 14 -10" stroke="#b9c0c7" stroke-width="6" fill="none"/>
 <circle cx="226" cy="1200" r="4" fill="#eee"/><circle cx="252" cy="1200" r="4" fill="#eee"/>
+
+<path d="M630 760 l-60 300 h240 l-60 -300z" fill="url(#lampGlow)" class="glow" pointer-events="none"/>
 
 <!-- persian rug -->
 <rect x="560" y="1288" width="300" height="12" fill="url(#rug)"/>
@@ -230,7 +232,6 @@ ${item(
   'Ceiling lamp',
   `<line x1="690" y1="620" x2="690" y2="720" stroke="#333" stroke-width="3"/>
    <path d="M690 720 q-55 0 -60 40 h120 q-5 -40 -60 -40z" fill="#e8c46a" stroke="#b8923c" stroke-width="2"/>
-   <path d="M630 760 l-60 300 h240 l-60 -300z" fill="url(#lampGlow)" class="glow"/>
    <ellipse cx="690" cy="762" rx="18" ry="6" fill="#fff6cf"/>`,
 )}
 

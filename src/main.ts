@@ -3,9 +3,10 @@ import { geoDistance, geoGraticule10, geoOrthographic, geoPath } from 'd3-geo';
 import { feature, mesh } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import type { Feature, FeatureCollection, MultiLineString } from 'geojson';
-import world from 'world-atlas/countries-110m.json';
+import world from 'world-atlas/countries-50m.json';
 import { ANCHORS, flatSvg } from './flat';
-import { ITEMS, PLACES, SOURCES, bySource, merge, total, type Flow, type Item, type Source } from './data';
+import { ITEMS, PLACES, SOURCES, WARSAW, bySource, merge, total, type Flow, type Item, type Source } from './data';
+import { PARTS, TARIFFS, bill, sumByPart, unitPrice, type Line } from './cost';
 
 const NS = 'http://www.w3.org/2000/svg';
 const GLOBE = { x: 600, y: 300, r: 250 };
@@ -17,8 +18,10 @@ app.innerHTML = `
 <div class="stage">
   <svg id="scene" viewBox="0 0 1200 1400" role="img" aria-label="A globe above a Polish flat. Click things in the flat.">
     <g id="stars"></g>
-    <g id="globe">
-      <circle class="atmo" cx="${GLOBE.x}" cy="${GLOBE.y}" r="${GLOBE.r + 14}"/>
+    <defs><clipPath id="lens"><circle cx="${GLOBE.x}" cy="${GLOBE.y}" r="${GLOBE.r}"/></clipPath></defs>
+    <circle class="atmo" cx="${GLOBE.x}" cy="${GLOBE.y}" r="${GLOBE.r + 14}"/>
+    <circle class="ocean" cx="${GLOBE.x}" cy="${GLOBE.y}" r="${GLOBE.r}"/>
+    <g id="globe" clip-path="url(#lens)">
       <path id="sphere" class="sphere"/>
       <path id="graticule" class="graticule"/>
       <path id="land" class="land"/>
@@ -28,6 +31,9 @@ app.innerHTML = `
     <g id="flat">${flatSvg()}</g>
     <g id="links"></g>
     <g id="markers"></g>
+    <g id="warsaw" class="warsaw"><path d="M0 -11 L3 -3 L11 -3 L5 2 L7 10 L0 5 L-7 10 L-5 2 L-11 -3 L-3 -3z"/><text x="14" y="5">Warszawa</text></g>
+    <circle class="rim" cx="${GLOBE.x}" cy="${GLOBE.y}" r="${GLOBE.r}"/>
+    <text id="zoomLabel" class="zoomLabel" x="${GLOBE.x}" y="${GLOBE.y + GLOBE.r + 30}" text-anchor="middle"></text>
   </svg>
 </div>
 <aside class="panel" id="panel" aria-live="polite"></aside>`;
@@ -55,11 +61,16 @@ const projection = geoOrthographic().scale(GLOBE.r).translate([GLOBE.x, GLOBE.y]
 const path = geoPath(projection);
 const graticule = geoGraticule10();
 
-let rot: [number, number] = [-19, -38];
-let target: [number, number] | null = [-19, -38];
+interface View {
+  rot: [number, number];
+  k: number;
+}
+const HOME: View = { rot: [-WARSAW.lon, -(WARSAW.lat - 2)], k: 4.5 };
+let view: View = { rot: [...HOME.rot], k: 1 };
+let target: View = HOME;
 
 function drawGlobe(): void {
-  projection.rotate(rot);
+  projection.rotate(view.rot).scale(GLOBE.r * view.k);
   $('#sphere').setAttribute('d', path({ type: 'Sphere' }) ?? '');
   $('#graticule').setAttribute('d', path(graticule) ?? '');
   $('#land').setAttribute('d', path(land) ?? '');
@@ -67,8 +78,31 @@ function drawGlobe(): void {
   $('#poland').setAttribute('d', poland ? (path(poland) ?? '') : '');
 }
 
-// Rotate so that a set of places faces the viewer, weighted by energy.
-function focus(flows: Flow[]): [number, number] {
+const DEG = Math.PI / 180;
+
+// Rotate and zoom so that the places giving most of the energy face the viewer.
+function focus(flows: Flow[]): View {
+  const c = centre(flows);
+  const tot = total(flows);
+  // Fit the nearest places that together give 85% of the energy.
+  const sorted = merge(flows)
+    .map((f) => ({ f, d: geoDistance([PLACES[f.place].lon, PLACES[f.place].lat], c) }))
+    .sort((a, b) => a.d - b.d);
+  let acc = 0;
+  let maxD = 0;
+  for (const { f, d } of sorted) {
+    maxD = Math.max(maxD, d);
+    acc += f.kwh;
+    if (acc >= 0.85 * tot) break;
+  }
+  const a = maxD + 4 * DEG;
+  const k = a >= Math.PI / 2 ? 1 : Math.max(1, Math.min(6, 0.8 / Math.sin(a)));
+  // Tilt a little so the places sit higher and the lines come down to the flat.
+  const tilt = 12 / k;
+  return { rot: [-c[0], -Math.max(-10, Math.min(60, c[1] - tilt))], k };
+}
+
+function centre(flows: Flow[]): [number, number] {
   let x = 0;
   let y = 0;
   let z = 0;
@@ -81,10 +115,7 @@ function focus(flows: Flow[]): [number, number] {
     y += w * Math.cos(la) * Math.sin(lo);
     z += w * Math.sin(la);
   }
-  const lon = (Math.atan2(y, x) * 180) / Math.PI;
-  const lat = (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI;
-  // Tilt a little so the northern places sit higher and the lines come down to the flat.
-  return [-lon, -Math.max(-10, Math.min(55, lat - 12))];
+  return [Math.atan2(y, x) / DEG, Math.atan2(z, Math.hypot(x, y)) / DEG];
 }
 
 // State.
@@ -168,11 +199,26 @@ function buildLinks(): void {
   }
 }
 
+// Screen position of a place. Places behind the globe or outside the zoomed lens
+// are pinned to the rim, in their direction, and marked not visible.
+function lonLatXY(lon: number, lat: number): { x: number; y: number; visible: boolean } {
+  const xy = projection([lon, lat]) ?? [GLOBE.x, GLOBE.y];
+  const front = geoDistance([lon, lat], [-view.rot[0], -view.rot[1]]) < Math.PI / 2;
+  let dx = xy[0] - GLOBE.x;
+  let dy = xy[1] - GLOBE.y;
+  const d = Math.hypot(dx, dy);
+  if (front && d <= GLOBE.r) return { x: xy[0], y: xy[1], visible: true };
+  if (!front) {
+    // Mirror back-side points so the rim pin points the right way.
+    dx = dx || 1;
+  }
+  const n = Math.hypot(dx, dy) || 1;
+  return { x: GLOBE.x + (dx / n) * GLOBE.r, y: GLOBE.y + (dy / n) * GLOBE.r, visible: false };
+}
+
 function placeXY(id: keyof typeof PLACES): { x: number; y: number; visible: boolean } {
   const p = PLACES[id];
-  const xy = projection([p.lon, p.lat]) ?? [GLOBE.x, GLOBE.y];
-  const visible = geoDistance([p.lon, p.lat], [-rot[0], -rot[1]]) < Math.PI / 2;
-  return { x: xy[0], y: xy[1], visible };
+  return lonLatXY(p.lon, p.lat);
 }
 
 function drawLinks(): void {
@@ -198,6 +244,11 @@ function drawLinks(): void {
     el.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
     el.classList.toggle('hidden', !s.visible);
   }
+  const w = lonLatXY(WARSAW.lon, WARSAW.lat);
+  const wg = $('#warsaw');
+  wg.setAttribute('transform', `translate(${w.x.toFixed(1)} ${w.y.toFixed(1)})`);
+  wg.classList.toggle('hidden', !w.visible);
+  $('#zoomLabel').textContent = view.k > 1.5 ? `zoom ×${view.k.toFixed(1)}` : '';
 }
 
 // Panel.
@@ -237,14 +288,62 @@ function section(kind: 'production' | 'usage', title: string, note: string, fs: 
   </section>`;
 }
 
+const fmtPln = (n: number) => `${n < 10 ? n.toFixed(2) : fmt(n)} PLN`;
+
+function costRows(lines: Line[]): string {
+  const t = lines.reduce((a, l) => a + l.pln, 0);
+  const taxes = lines.filter((l) => PARTS[l.part].tax).reduce((a, l) => a + l.pln, 0);
+  return `<div class="bar">${lines
+    .filter((l) => l.pln > 0)
+    .map((l) => `<span style="flex:${l.pln};background:${PARTS[l.part].color}" title="${l.label}"></span>`)
+    .join('')}</div>
+    <ul class="cost">${lines
+      .map(
+        (l) =>
+          `<li class="${l.pln === 0 ? 'zero' : ''}"><b style="background:${PARTS[l.part].color}"></b><span>${l.label}</span><em>${fmtPln(l.pln)}</em><i>${t ? Math.round((100 * l.pln) / t) : 0}%</i></li>`,
+      )
+      .join('')}</ul>
+    <p class="taxes">Taxes, state fees and EU ETS: <strong>${fmtPln(taxes)}</strong> (${t ? Math.round((100 * taxes) / t) : 0}%)</p>`;
+}
+
+function costSection(it: Item): string {
+  let body: string;
+  let head: string;
+  if (it.id === 'all') {
+    const lines = ITEMS.flatMap((i) => (i.bill ? bill(i.bill.carrier, i.bill.kwh) : []));
+    const t = lines.reduce((a, l) => a + l.pln, 0);
+    head = `<p class="note">Electricity, gas, district heat and petrol for the whole flat, per year.</p>
+      <p class="big">${fmt(t)} PLN a year <small>≈ ${fmt(t / 12)} PLN a month</small></p>`;
+    body = costRows(sumByPart(lines));
+  } else if (it.bill) {
+    const tf = TARIFFS[it.bill.carrier];
+    const lines = bill(it.bill.carrier, it.bill.kwh);
+    const t = lines.reduce((a, l) => a + l.pln, 0);
+    const units = it.bill.kwh / tf.kwhPerUnit;
+    head = `<p class="note">${tf.name}: ${unitPrice(it.bill.carrier).toFixed(2)} PLN per ${tf.unit} with VAT.
+      ${fmt(it.bill.kwh)} kWh${tf.unit === 'kWh' ? '' : ` = ${fmt(units)} ${tf.unit === 'GJ' ? 'GJ' : `${tf.unit}s`}`} a year.</p>
+      <p class="big">${fmt(t)} PLN a year <small>≈ ${fmtPln(t / 12)} a month</small></p>`;
+    body = costRows(lines) + `<p class="note">${tf.note}</p>`;
+  } else {
+    head = `<p class="note">${
+      it.id === 'food'
+        ? 'The calories are sunlight and cost nothing as energy. The energy to grow and transport food is hidden in its price.'
+        : 'Nothing to pay for energy at home. The energy to make it was paid by the factory and is hidden in the price.'
+    }</p>`;
+    body = '';
+  }
+  return `<section class="phase cost-section"><h3>💸 What it costs in Warsaw</h3>${head}${body}</section>`;
+}
+
 function renderPanel(): void {
   const it = current();
   if (!it) {
     panel.innerHTML = `
       <h1>Where does the energy come from?</h1>
-      <p>A kitchen with a dining room in a Polish block of flats, a family of four, December.</p>
+      <p>A kitchen with a dining room in a block of flats in Warsaw, a family of four, December 2026.</p>
       <p><strong>Click anything in the flat</strong>: the fridge, the food, the toys, the car keys on the hook.
-      Lines go to the places on Earth where its energy comes from.</p>
+      Lines go to the places on Earth where its energy comes from, and the panel splits its yearly bill
+      into fuel, EU ETS, networks, fees, excise and VAT.</p>
       <ul class="legend">
         <li><span class="swatch production"></span> Production: energy to make it</li>
         <li><span class="swatch usage"></span> Usage: energy it uses in a year</li>
@@ -260,6 +359,7 @@ function renderPanel(): void {
     <button class="close" type="button" aria-label="Close">×</button>
     <h1>${it.name}</h1>
     <p class="pl">${it.polish}${it.id === 'all' ? '' : ` · made in ${it.made}`}</p>
+    ${costSection(it)}
     ${section('production', 'Production', it.productionNote, it.production, showProduction)}
     ${section('usage', 'Usage', it.usageNote, it.usage, showUsage)}
     <p class="fact">${it.fact}</p>
@@ -276,10 +376,17 @@ panel.addEventListener('change', (e) => {
   const t = e.target as HTMLInputElement;
   if (t.dataset.phase === 'production') showProduction = t.checked;
   if (t.dataset.phase === 'usage') showUsage = t.checked;
+  refocus();
   buildLinks();
   drawLinks();
   renderPanel();
 });
+
+function refocus(): void {
+  const it = current();
+  const fs = it ? [...(showProduction ? it.production : []), ...(showUsage ? it.usage : [])] : [];
+  target = fs.length ? focus(fs) : HOME;
+}
 
 function select(sel: Selection): void {
   selected = sel;
@@ -288,8 +395,7 @@ function select(sel: Selection): void {
   for (const el of svg.querySelectorAll<SVGGElement>('.item')) {
     el.classList.toggle('active', sel === 'all' || (sel !== null && el.dataset.id === sel.id));
   }
-  const it = current();
-  target = it ? focus([...it.production, ...it.usage]) : null;
+  refocus();
   buildLinks();
   drawLinks();
   renderPanel();
@@ -320,24 +426,25 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') select(null);
 });
 
-// Animation: ease towards the target, or spin slowly when nothing is selected.
+// Animation: ease the view towards the target.
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let last = performance.now();
+let settled = false;
 function frame(now: number): void {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (target) {
-    let d0 = target[0] - rot[0];
-    d0 = ((((d0 + 180) % 360) + 360) % 360) - 180;
-    const d1 = target[1] - rot[1];
-    const k = reduced ? 1 : 1 - Math.exp(-dt * 4);
-    rot = [rot[0] + d0 * k, rot[1] + d1 * k];
-    if (Math.abs(d0) < 0.05 && Math.abs(d1) < 0.05 && selected === null) target = null;
-  } else if (!reduced) {
-    rot = [rot[0] + dt * 6, rot[1] + (-30 - rot[1]) * dt];
+  let d0 = target.rot[0] - view.rot[0];
+  d0 = ((((d0 + 180) % 360) + 360) % 360) - 180;
+  const d1 = target.rot[1] - view.rot[1];
+  const dk = Math.log(target.k / view.k);
+  const done = Math.abs(d0) < 0.02 && Math.abs(d1) < 0.02 && Math.abs(dk) < 0.002;
+  if (!done || !settled) {
+    const e = reduced ? 1 : 1 - Math.exp(-dt * 3.5);
+    view = { rot: [view.rot[0] + d0 * e, view.rot[1] + d1 * e], k: view.k * Math.exp(dk * e) };
+    drawGlobe();
+    drawLinks();
   }
-  drawGlobe();
-  drawLinks();
+  settled = done;
   requestAnimationFrame(frame);
 }
 
