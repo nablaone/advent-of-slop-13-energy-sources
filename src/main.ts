@@ -31,7 +31,7 @@ app.innerHTML = `
     <g id="flat">${flatSvg()}</g>
     <g id="links"></g>
     <g id="markers"></g>
-    <g id="warsaw" class="warsaw"><path d="M0 -11 L3 -3 L11 -3 L5 2 L7 10 L0 5 L-7 10 L-5 2 L-11 -3 L-3 -3z"/><text x="14" y="5">Warszawa</text></g>
+    <g id="warsaw" class="warsaw"><circle r="5"/><text x="10" y="5">Warszawa</text></g>
     <circle class="rim" cx="${GLOBE.x}" cy="${GLOBE.y}" r="${GLOBE.r}"/>
     <text id="zoomLabel" class="zoomLabel" x="${GLOBE.x}" y="${GLOBE.y + GLOBE.r + 30}" text-anchor="middle"></text>
   </svg>

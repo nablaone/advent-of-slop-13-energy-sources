@@ -210,9 +210,9 @@ button.close {
   stroke-width: 1.5;
   pointer-events: none;
 }
-.warsaw path {
+.warsaw circle {
   fill: #fff;
-  stroke: #e63946;
+  stroke: #0b1020;
   stroke-width: 2;
 }
 .warsaw text,
@@ -286,9 +286,9 @@ button.close {
   stroke-width: 0.7;
 }
 .poland {
-  fill: #e94b3c;
-  stroke: #fff;
-  stroke-width: 1;
+  fill: #4f9460;
+  stroke: #e9ecf5;
+  stroke-width: 1.2;
 }
 .star {
   fill: #fff;
